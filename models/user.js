@@ -1,132 +1,64 @@
-const mongodb = require('mongodb');
-const getDb = require('../util/database').getDb;
+// Updated the User model to use a Mongoose Schema.
+// We also added custom instance methods (addToCart, removeFromCart) directly to the 
+// userSchema object to encapsulate our cart business logic.
+const mongoose = require('mongoose');
 
-const ObjectId = mongodb.ObjectId;
+const Schema = mongoose.Schema;
 
-class User {
-  constructor(username, email, cart, id) {
-    this.name = username;
-    this.email = email;
-    // We ensure the cart is an object with an items array
-    this.cart = cart ? cart : { items: [] }; 
-    this._id = id;
+const userSchema = new Schema({
+  name: {
+    type: String,
+    required: true
+  },
+  email: {
+    type: String,
+    required: true
+  },
+  cart: {
+    items: [
+      {
+        productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
+        quantity: { type: Number, required: true }
+      }
+    ]
   }
+});
 
-  save() {
-    const db = getDb();
-    return db.collection('users').insertOne(this);
-  }
+// Custom Instance Method: Add to Cart
+userSchema.methods.addToCart = function(product) {
+  const cartProductIndex = this.cart.items.findIndex(cp => {
+    return cp.productId.toString() === product._id.toString();
+  });
+  let newQuantity = 1;
+  const updatedCartItems = [...this.cart.items];
 
-  addToCart(product) {
-    // Check if the product is already in the cart array
-    const cartProductIndex = this.cart.items.findIndex(cp => {
-      return cp.productId.toString() === product._id.toString();
+  if (cartProductIndex >= 0) {
+    newQuantity = this.cart.items[cartProductIndex].quantity + 1;
+    updatedCartItems[cartProductIndex].quantity = newQuantity;
+  } else {
+    updatedCartItems.push({
+      productId: product._id,
+      quantity: newQuantity
     });
-    
-    let newQuantity = 1;
-    const updatedCartItems = [...this.cart.items];
-
-    if (cartProductIndex >= 0) {
-      // If it exists, just increase the quantity
-      newQuantity = this.cart.items[cartProductIndex].quantity + 1;
-      updatedCartItems[cartProductIndex].quantity = newQuantity;
-    } else {
-      // If it's new, push it to the array with a quantity of 1
-      updatedCartItems.push({ 
-        productId: new ObjectId(product._id), 
-        quantity: newQuantity 
-      });
-    }
-
-    const updatedCart = { items: updatedCartItems };
-    const db = getDb();
-    
-    // Update the specific user's document in the database with the new cart array
-    return db.collection('users').updateOne(
-      { _id: new ObjectId(this._id) },
-      { $set: { cart: updatedCart } }
-    );
   }
+  const updatedCart = { items: updatedCartItems };
+  this.cart = updatedCart;
+  return this.save(); // Mongoose handles the database update!
+};
 
-  getCart() {
-    const db = getDb();
-    // Create an array of just the product IDs from the cart
-    const productIds = this.cart.items.map(i => i.productId);
-    
-    // Use the MongoDB $in operator to find all products that match those IDs
-    return db.collection('products')
-      .find({ _id: { $in: productIds } })
-      .toArray()
-      .then(products => {
-        // Map over the matching products to attach the quantities from the cart
-        return products.map(p => {
-          return {
-            ...p,
-            quantity: this.cart.items.find(i => {
-              return i.productId.toString() === p._id.toString();
-            }).quantity
-          };
-        });
-      });
-  }
+// Custom Instance Method: Remove from Cart
+userSchema.methods.removeFromCart = function(productId) {
+  const updatedCartItems = this.cart.items.filter(item => {
+    return item.productId.toString() !== productId.toString();
+  });
+  this.cart.items = updatedCartItems;
+  return this.save();
+};
 
-  deleteItemFromCart(productId) {
-    // Use standard JS filter() to keep everything EXCEPT the product we want to delete
-    const updatedCartItems = this.cart.items.filter(item => {
-      return item.productId.toString() !== productId.toString();
-    });
-    const db = getDb();
-    return db.collection('users').updateOne(
-      { _id: new ObjectId(this._id) },
-      { $set: { cart: { items: updatedCartItems } } }
-    );
-  }
+// Custom Instance Method: Clear Cart after ordering
+userSchema.methods.clearCart = function() {
+  this.cart = { items: [] };
+  return this.save();
+};
 
-  addOrder() {
-    const db = getDb();
-    // 1. Fetch all the rich product details currently in the cart
-    return this.getCart()
-      .then(products => {
-        // 2. Create an order "snapshot" with the items and the user info
-        const order = {
-          items: products,
-          user: {
-            _id: new ObjectId(this._id),
-            name: this.name
-          }
-        };
-        // 3. Insert it into a brand new 'orders' collection
-        return db.collection('orders').insertOne(order);
-      })
-      .then(result => {
-        // 4. Empty the cart in our local object
-        this.cart = { items: [] };
-        // 5. Empty the cart in the database
-        return db.collection('users').updateOne(
-          { _id: new ObjectId(this._id) },
-          { $set: { cart: { items: [] } } }
-        );
-      });
-  }
-
-  getOrders() {
-    const db = getDb();
-    // Find all orders where the nested user._id matches our logged-in user
-    return db.collection('orders')
-      .find({ 'user._id': new ObjectId(this._id) })
-      .toArray();
-  }
-
-  static findById(userId) {
-    const db = getDb();
-    return db.collection('users')
-      .findOne({ _id: new ObjectId(userId) })
-      .then(user => {
-        console.log(user);
-        return user;
-      })
-      .catch(err => console.log(err));
-  }
-}
-
-module.exports = User;
+module.exports = mongoose.model('User', userSchema);

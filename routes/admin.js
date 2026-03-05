@@ -1,3 +1,5 @@
+// The routes remain largely unchanged for Chapter 13, but they now 
+// route traffic to controllers that are powered by Mongoose instead of the native driver.
 const path = require('path');
 
 const express = require('express');

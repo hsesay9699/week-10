@@ -1,8 +1,5 @@
 const Product = require('../models/product');
 
-// Updated the admin controller to use the new custom MongoDB Product class.
-// Replaced all Sequelize magic methods with our custom MongoDB CRUD operations.
-
 exports.getAddProduct = (req, res, next) => {
   res.render('admin/edit-product', {
     pageTitle: 'Add Product',
@@ -11,19 +8,24 @@ exports.getAddProduct = (req, res, next) => {
   });
 };
 
+// Updated postAddProduct to use Mongoose. We instantiate a new Product model
+// passing a JavaScript object mapping to our schema, and call Mongoose's built-in save().
 exports.postAddProduct = (req, res, next) => {
   const title = req.body.title;
   const imageUrl = req.body.imageUrl;
   const price = req.body.price;
   const description = req.body.description;
   
-  // Instantiating a new Product object and calling our custom save() method
-  // which uses MongoDB's insertOne() behind the scenes.
-  // We pass 'null' for the product ID since it's a new product, 
-  // and req.user._id to manually relate this product to the logged-in user.
-  const product = new Product(title, price, description, imageUrl, null, req.user._id);
+  const product = new Product({
+    title: title,
+    price: price,
+    description: description,
+    imageUrl: imageUrl,
+    userId: req.user
+  });
   
-  product.save()
+  product
+    .save()
     .then(result => {
       console.log('Created Product');
       res.redirect('/admin/products');
@@ -61,15 +63,15 @@ exports.postEditProduct = (req, res, next) => {
   const updatedImageUrl = req.body.imageUrl;
   const updatedDesc = req.body.description;
 
-  const product = new Product(
-    updatedTitle,
-    updatedPrice,
-    updatedDesc,
-    updatedImageUrl,
-    prodId
-  );
-  
-  product.save()
+  // Mongoose makes updating incredibly easy. Fetch, modify, and save!
+  Product.findById(prodId)
+    .then(product => {
+      product.title = updatedTitle;
+      product.price = updatedPrice;
+      product.description = updatedDesc;
+      product.imageUrl = updatedImageUrl;
+      return product.save();
+    })
     .then(result => {
       console.log('UPDATED PRODUCT!');
       res.redirect('/admin/products');
@@ -78,7 +80,7 @@ exports.postEditProduct = (req, res, next) => {
 };
 
 exports.getProducts = (req, res, next) => {
-  Product.fetchAll()
+  Product.find()
     .then(products => {
       res.render('admin/products', {
         prods: products,
@@ -91,7 +93,8 @@ exports.getProducts = (req, res, next) => {
 
 exports.postDeleteProduct = (req, res, next) => {
   const prodId = req.body.productId;
-  Product.deleteById(prodId)
+  // Mongoose has a built-in method just for this!
+  Product.findByIdAndDelete(prodId)
     .then(() => {
       console.log('DESTROYED PRODUCT');
       res.redirect('/admin/products');

@@ -1,3 +1,5 @@
+// Shop routes updated to integrate with the new Mongoose controllers.
+// The core routing structure remains consistent with previous chapters.
 const path = require('path');
 
 const express = require('express');
