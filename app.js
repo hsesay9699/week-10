@@ -1,6 +1,18 @@
 const path = require('path');
 const express = require('express');
 const bodyParser = require('body-parser');
+const session = require('express-session');
+// 1. Import the package and pass the session object to it
+const MongoDBStore = require('connect-mongodb-session')(session); 
+
+const MONGODB_URI = 'mongodb+srv://hsesay9699:K8qjwenJoMsP4xMf@cluster0.2xai0cn.mongodb.net/shop';
+
+// 2. Initialize the store pointing to your exact database
+const store = new MongoDBStore({
+  uri: MONGODB_URI,
+  collection: 'sessions' // It will automatically create this collection
+});
+
 
 // Import the error controller
 const errorController = require('./controllers/error');
@@ -11,21 +23,35 @@ const app = express();
 
 const adminRoutes = require('./routes/admin');
 const shopRoutes = require('./routes/shop');
-
+const authRoutes = require('./routes/auth'); // Import new routes
 
 app.set('view engine', 'ejs');
 app.set('views', 'views'); // Tells Express where to look for templates
 
 app.use(bodyParser.urlencoded({extended: false}));
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(
+  session({
+    secret: 'my secret',
+    resave: false,
+    saveUninitialized: false,
+    store: store // This tells it to save in MongoDB now!
+  })
+);
 
-// Updated the dummy user middleware to use the NoSQL User class.
-// We fetch the user  and instantiate a new User object 
-// so we have access to our custom methods like addToCart().
+
+// NEW MIDDLEWARE: Rehydrating the Mongoose User object
 app.use((req, res, next) => {
-  User.findById('69a9e020ebfa1aeb05fdc023')
+  // 1. If there is no user in the session (not logged in), skip this entirely!
+  if (!req.session.user) {
+    return next();
+  }
+  
+  // 2. If a session user exists, use their ID to fetch the real Mongoose model
+  User.findById(req.session.user._id)
     .then(user => {
-      req.user = user; // Mongoose automatically attaches all our custom methods to this!
+      // 3. Attach the fully powered Mongoose user object to the request
+      req.user = user; 
       next();
     })
     .catch(err => console.log(err));
@@ -33,6 +59,7 @@ app.use((req, res, next) => {
 
 app.use('/admin', adminRoutes);
 app.use(shopRoutes);
+app.use(authRoutes);
 
 // Use the error controller to handle 404 requests
 app.use(errorController.get404);
@@ -40,7 +67,7 @@ app.use(errorController.get404);
 // Updated the database connection to use Mongoose instead of the native MongoDB driver.
 // Mongoose manages the connection pool for us and simplifies database interactions.
 mongoose
-  .connect('mongodb+srv://hsesay9699:K8qjwenJoMsP4xMf@cluster0.2xai0cn.mongodb.net/shop?appName=Cluster0')
+  .connect(MONGODB_URI)
   .then(result => {
     User.findOne().then(user => {
       if (!user) {
